@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Interface Monitoring Hidroponik</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body {
+      background: #e9f7ef;
+      font-family: "Poppins", sans-serif;
+      color: #2e7d32;
+    }
+    .card {
+      border-radius: 16px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+      border: none;
+    }
+    .value {
+      font-size: 2.2rem;
+      font-weight: bold;
+      color: #1b5e20;
+    }
+    .fuzzy-normal { color: #2e7d32; }
+    .fuzzy-warn { color: #ff9800; }
+    .fuzzy-error { color: #d32f2f; }
+    .btn-toggle {
+      background: #a5d6a7;
+      border: none;
+      border-radius: 20px;
+      padding: 10px 25px;
+      font-weight: 600;
+      transition: 0.3s;
+    }
+    .btn-toggle.active {
+      background: #43a047;
+      color: white;
+    }
+    .relay-indicator {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-left: 8px;
+    }
+    .on { background-color: #43a047; }
+    .off { background-color: #ccc; }
+    .last-update {
+      font-size: 0.9rem;
+      color: #666;
+      margin-top: 8px;
+      text-align: center;
+    }
+    .header-container {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container py-4">
+    <div class="header-container">
+      <h2 class="fw-bold text-success">Interface Monitoring Nutrisi Hidroponik</h2>
+      <div class="last-update" id="lastUpdate">Memuat data...</div>
+    </div>
+
+    <!-- Sensor Data -->
+    <div class="row g-4 mb-4">
+      <div class="col-md-6">
+        <div class="card p-3 text-center">
+          <h5>Nilai TDS</h5>
+          <div class="value" id="tdsValue">--</div>
+        </div>
+      </div>
+      <div class="col-md-6">
+        <div class="card p-3 text-center">
+          <h5>Nilai pH</h5>
+          <div class="value" id="phValue">--</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Fuzzy Status -->
+    <div class="card p-3 text-center mb-4">
+      <h5>Status Nutrisi</h5>
+      <div class="value" id="fuzzyStatus">-</div>
+    </div>
+
+    <!-- Mode Control -->
+    <div class="card p-3 text-center">
+      <h5 class="mb-3">Mode Kontrol</h5>
+      <button id="modeToggle" class="btn-toggle">Manual</button>
+
+      <div id="manualControls" class="mt-3">
+        <button id="relay1Btn" class="btn btn-success m-2">Pompa TDS</button>
+        <span id="relay1Status" class="relay-indicator off"></span>
+
+        <button id="relay2Btn" class="btn btn-success m-2">Pompa Penurun pH</button>
+        <span id="relay2Status" class="relay-indicator off"></span>
+      </div>
+
+      <div id="autoInfo" class="mt-3 text-muted" style="display:none;">
+        <small>
+          Pompa TDS aktif jika <b>TDS < 550 ppm</b> (mati di ≥600)<br>
+          Pompa pH aktif jika <b>pH > 7.5</b> (mati di ≤6.5)
+        </small>
+      </div>
+    </div>
+
+    <div class="text-center mt-4">
+      <a href="log_history.html" class="btn btn-outline-success">📜 Lihat Log Data</a>
+    </div>
+  </div>
+
+  <script>
+    let autoMode = false;
+    let relay1 = 0, relay2 = 0;
+
+    document.getElementById("modeToggle").addEventListener("click", () => {
+      autoMode = !autoMode;
+      const toggle = document.getElementById("modeToggle");
+      const manual = document.getElementById("manualControls");
+      const auto = document.getElementById("autoInfo");
+
+      if (autoMode) {
+        toggle.textContent = "Auto";
+        toggle.classList.add("active");
+        manual.style.display = "none";
+        auto.style.display = "block";
+      } else {
+        toggle.textContent = "Manual";
+        toggle.classList.remove("active");
+        manual.style.display = "block";
+        auto.style.display = "none";
+      }
+    });
+
+    document.getElementById("relay1Btn").addEventListener("click", () => {
+      if (!autoMode) {
+        relay1 = relay1 ? 0 : 1;
+        updateIndicators();
+        sendRelayCommand();
+      }
+    });
+
+    document.getElementById("relay2Btn").addEventListener("click", () => {
+      if (!autoMode) {
+        relay2 = relay2 ? 0 : 1;
+        updateIndicators();
+        sendRelayCommand();
+      }
+    });
+
+    function updateIndicators() {
+      document.getElementById("relay1Status").className = "relay-indicator " + (relay1 ? "on" : "off");
+      document.getElementById("relay2Status").className = "relay-indicator " + (relay2 ? "on" : "off");
+    }
+
+    async function sendRelayCommand() {
+      if (autoMode) return;
+      try {
+        await fetch("http://192.168.100.35/tugas_akhir/api/update_relay.php", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: `relay1=${relay1}&relay2=${relay2}`
+        });
+      } catch (err) {
+        console.error("❌ Gagal kirim perintah relay:", err);
+      }
+    }
+
+    function updateFuzzyStyle(status) {
+      const el = document.getElementById("fuzzyStatus");
+      el.className = "value";
+      if (status === "Normal") {
+        el.classList.add("fuzzy-normal");
+      } else if (status.includes("Kedua")) {
+        el.classList.add("fuzzy-error");
+      } else {
+        el.classList.add("fuzzy-warn");
+      }
+    }
+
+    function formatDateTime(mysqlDatetime) {
+      if (!mysqlDatetime) return "Belum ada data";
+      const date = new Date(mysqlDatetime.replace(' ', 'T'));
+      return date.toLocaleString('id-ID', {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+      });
+    }
+
+    async function fetchData() {
+      try {
+        const res = await fetch("http://192.168.100.35/tugas_akhir/api/get_data.php");
+        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+        
+        const json = await res.json();
+        if (json.status === "success" && json.data.length > 0) {
+          const latest = json.data[0];
+          const timeFormatted = formatDateTime(latest.created_at);
+
+          document.getElementById("tdsValue").textContent = latest.tds + " ppm";
+          document.getElementById("phValue").textContent = latest.ph;
+          document.getElementById("fuzzyStatus").textContent = latest.fuzzy_output || "Normal";
+          document.getElementById("lastUpdate").textContent = `Terakhir diperbarui: ${timeFormatted}`;
+
+          updateFuzzyStyle(latest.fuzzy_output || "Normal");
+        } else {
+          document.getElementById("tdsValue").textContent = "--";
+          document.getElementById("phValue").textContent = "--";
+          document.getElementById("fuzzyStatus").textContent = "Belum ada data";
+          document.getElementById("lastUpdate").textContent = "Belum ada data";
+        }
+      } catch (err) {
+        console.error("❌ Gagal mengambil data sensor:", err);
+        document.getElementById("tdsValue").textContent = "--";
+        document.getElementById("phValue").textContent = "--";
+        document.getElementById("fuzzyStatus").textContent = "Error koneksi";
+        document.getElementById("lastUpdate").textContent = "❌ Gagal memuat data";
+      }
+    }
+
+    // Jalankan pertama kali
+    fetchData();
+    // Lalu ulangi tiap 3 detik
+    setInterval(fetchData, 3000);
+  </script>
+</body>
+</html>
